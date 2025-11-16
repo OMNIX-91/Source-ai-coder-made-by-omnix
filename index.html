@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OMNIX AI Coder</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for dark mode aesthetics and transitions */
+        :root {
+            --app-bg-color: #0f172a; /* Initial Slate 900 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--app-bg-color);
+            color: #f8fafc; /* Slate 50 */
+            transition: background-color 0.5s ease;
+        }
+        #output-area {
+            min-height: 200px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            overflow-x: auto;
+            border: 1px solid #334155;
+        }
+        #side-panel {
+            transition: transform 0.3s ease-in-out;
+        }
+        /* Style for the fading prompt */
+        #dynamic-prompt-display {
+            opacity: 1;
+            transition: opacity 0.7s ease-in-out;
+        }
+        /* Custom scrollbar for pre tag */
+        #output-area::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        #output-area::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        #output-area::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+    </style>
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+</head>
+<body class="p-4 md:p-8">
+
+    <!-- 1. Verification Gate Modal (Visible on load) -->
+    <div id="verification-modal" class="fixed inset-0 z-50 bg-gray-900 bg-opacity-95 flex items-center justify-center p-4">
+        <div class="bg-gray-800 p-8 rounded-xl shadow-2xl max-w-sm w-full text-center border-t-4 border-indigo-500">
+            <i class="fas fa-robot text-5xl text-indigo-400 mb-4"></i>
+            <h2 id="ver-title" class="text-2xl font-bold mb-4 text-white"></h2>
+            <p id="verification-message" class="mb-6 text-gray-300"></p>
+            <input
+                type="text"
+                id="verification-input"
+                class="w-full p-3 mb-4 text-lg text-center bg-gray-700 border border-gray-600 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 uppercase tracking-widest"
+                onkeyup="if(event.key === 'Enter') checkVerification()"
+                autofocus
+            >
+            <button
+                id="ver-button"
+                onclick="checkVerification()"
+                class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 rounded-lg text-white font-semibold transition duration-200"
+            ></button>
+        </div>
+    </div>
+
+    <!-- 2. Main Application Container (Hidden until verification) -->
+    <div id="main-app-container" class="max-w-4xl mx-auto hidden">
+        
+        <!-- Header with Sidebar Toggle -->
+        <header class="flex justify-between items-center mb-10 pb-4 border-b border-slate-700">
+            <h1 id="main-title" class="text-3xl md:text-4xl font-extrabold text-indigo-400">
+                <i class="fas fa-brain mr-2"></i> 
+            </h1>
+            <button onclick="toggleSidebar()" class="text-2xl text-slate-300 hover:text-indigo-400 transition">
+                <i class="fas fa-bars"></i>
+            </button>
+        </header>
+
+        <main class="space-y-6">
+            <!-- Dynamic Prompt Display -->
+            <div id="dynamic-prompt-container" class="block text-sm font-medium text-slate-400">
+                <span id="prompt-label"></span> <span id="dynamic-prompt-display" class="text-indigo-300 font-bold"></span>
+            </div>
+
+            <!-- Input Area -->
+            <div>
+                <label id="code-request-label" for="prompt-input" class="block text-sm font-medium mb-2 text-slate-300">
+                </label>
+                <textarea
+                    id="prompt-input"
+                    rows="4"
+                    class="w-full p-4 bg-slate-800 border border-slate-700 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 text-slate-50 placeholder-slate-400"
+                    placeholder=""
+                >a simple stopwatch application with a reset button</textarea>
+            </div>
+
+            <!-- Action Button -->
+            <button
+                id="generate-button"
+                onclick="generateCode()"
+                class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-lg text-white font-semibold transition duration-200 ease-in-out disabled:bg-indigo-900 disabled:cursor-not-allowed"
+            ></button>
+            <div id="loading-indicator" class="hidden text-center text-indigo-400 font-medium">
+                <i class="fas fa-spinner fa-spin mr-2"></i> <span id="loading-text"></span>
+            </div>
+
+            <!-- Output Area -->
+            <div id="output-container" class="mt-8 bg-slate-900 rounded-xl shadow-2xl p-4">
+                <div class="flex justify-between items-center mb-3">
+                    <h2 id="output-title" class="text-xl font-semibold text-slate-300"></h2>
+                    <button
+                        id="copy-button"
+                        onclick="copyToClipboard()"
+                        class="p-2 text-sm bg-slate-700 hover:bg-slate-600 rounded-lg text-slate-200 transition duration-150 ease-in-out"
+                        disabled
+                    >
+                        <i class="fas fa-copy mr-1"></i> <span></span>
+                    </button>
+                </div>
+                <pre id="output-area" class="p-4 bg-black rounded-lg text-green-400 text-sm overflow-auto"></pre>
+            </div>
+
+            <!-- Status/Error Message -->
+            <div id="status-message" class="text-center text-red-400 pt-4 hidden"></div>
+        </main>
+    </div>
+
+    <!-- 3. Sidebar Panel (Hidden by default, slides in from right) -->
+    <div id="side-panel" class="fixed top-0 right-0 h-full w-64 bg-slate-800 shadow-2xl transform translate-x-full z-40 p-5">
+        
+        <div class="flex justify-between items-center mb-8 border-b border-slate-700 pb-3">
+            <h3 id="panel-title" class="text-xl font-bold text-indigo-400"></h3>
+            <button onclick="toggleSidebar()" class="text-slate-300 hover:text-white transition">
+                <i class="fas fa-times text-xl"></i>
+            </button>
+        </div>
+
+        <!-- Main Menu -->
+        <div id="main-menu">
+            <button id="settings-button" onclick="showSettings()" class="w-full text-left py-3 px-2 rounded-lg hover:bg-slate-700 transition text-slate-200 font-medium flex items-center">
+                <i class="fas fa-cog mr-3"></i> <span>Settings</span>
+            </button>
+        </div>
+
+        <!-- Settings Panel -->
+        <div id="settings-panel" class="hidden">
+            <button id="back-button" onclick="showMainMenu()" class="text-slate-400 hover:text-indigo-400 mb-5 flex items-center">
+                <i class="fas fa-arrow-left mr-2"></i> <span>Back</span>
+            </button>
+
+            <!-- Language Settings -->
+            <h4 id="language-title" class="text-md font-semibold mb-3 text-slate-300">Language</h4>
+            <div class="space-y-4 mb-8">
+                <select id="language-select" class="w-full p-2 bg-slate-700 border border-slate-600 rounded-lg text-slate-50">
+                    <option value="en">English</option>
+                    <option value="es">Español (Spanish)</option>
+                    <option value="ru">Русский (Russian)</option>
+                    <option value="pl">Polski (Polish)</option>
+                    <option value="zh">中文 (Chinese)</option>
+                </select>
+            </div>
+
+            <!-- Display Settings -->
+            <h4 id="display-title" class="text-md font-semibold mb-3 text-slate-300">Screen Display</h4>
+            
+            <div class="space-y-4">
+                <label id="color-label" for="color-picker" class="block text-sm font-medium text-slate-400">
+                    Choose Background Color:
+                </label>
+                <div class="flex items-center space-x-3">
+                    <input type="color" id="color-picker" value="#0f172a" 
+                           class="w-12 h-12 border-2 border-slate-600 rounded-full cursor-pointer p-0 overflow-hidden">
+                    <span class="text-slate-200" id="color-hex-display">#0F172A</span>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 4. Overlay for Sidebar (Closes sidebar when clicked) -->
+    <div id="overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black opacity-50 hidden z-30"></div>
+
+    <script>
+        // --- API Configuration (GEMINI) ---
+        const modelName = 'gemini-2.5-flash-preview-09-2025';
+        
+        // 🚨 IMPORTANT: PASTE YOUR GEMINI API KEY HERE 
+        // Example: const apiKey = "AIzaSy...yourkey...g9E3W";
+        const apiKey = ""; // <--- PASTE YOUR GEMINI API KEY HERE!
+        
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+
+        // --- DOM Elements ---
+        const promptInput = document.getElementById('prompt-input');
+        const generateButton = document.getElementById('generate-button');
+        const loadingIndicator = document.getElementById('loading-indicator');
+        const outputArea = document.getElementById('output-area');
+        const copyButton = document.getElementById('copy-button');
+        const statusMessage = document.getElementById('status-message');
+        const sidePanel = document.getElementById('side-panel');
+        const overlay = document.getElementById('overlay');
+        const settingsPanel = document.getElementById('settings-panel');
+        const mainMenu = document.getElementById('main-menu');
+        const colorPicker = document.getElementById('color-picker');
+        const colorHexDisplay = document.getElementById('color-hex-display');
+        const languageSelect = document.getElementById('language-select');
+        const body = document.body;
+        
+        // Verification Elements
+        const verificationModal = document.getElementById('verification-modal');
+        const verificationInput = document.getElementById('verification-input');
+        const mainAppContainer = document.getElementById('main-app-container');
+
+        // Dynamic Prompt Elements & Data
+        const promptDisplay = document.getElementById('dynamic-prompt-display');
+        const examplePrompts = [
+            "A simple calculator app",
+            "A colorful to-do list with JavaScript",
+            "A landing page for a coffee shop",
+            "A simple image gallery",
+            "A dynamic chart using D3.js",
+            "A basic 3D cube using three.js",
+            "A responsive navbar with a dropdown menu"
+        ];
+        let currentPromptIndex = 0;
+        let promptIntervalId; 
+
+        // --- Translation Data ---
+        const languageData = {
+            en: { 
+                code: 'English', verTitle: 'Hello! Welcome to OMNIX AI Coder.', verPrompt: 'Please type the phrase "omnix" to begin!', verButton: 'Verify', verIncorrect: 'Incorrect phrase. Please type "omnix" to begin!', mainTitle: 'OMNIX AI', panelTitle: 'Panel', settings: 'Settings', back: 'Back', languageTitle: 'Language', displayTitle: 'Screen Display', colorLabel: 'Choose Background Color:', promptLabel: 'Try typing:', codeRequestLabel: 'Your Code Request:', textAreaPlaceholder: 'Describe the website, app, or component you want the AI to generate...', generateButton: 'Generate Code', generating: 'Generating code... please wait.', outputTitle: 'Generated Code:', copyButton: 'Copy', copiedButton: 'Copied!', aiInstruction: 'The generated code MUST use English for all visible text and UI elements.'
+            },
+            es: { 
+                code: 'Spanish', verTitle: '¡Hola! Bienvenido a OMNIX IA Coder.', verPrompt: '¡Escriba la frase "omnix" para empezar!', verButton: 'Verificar', verIncorrect: 'Frase incorrecta. ¡Escriba "omnix" para empezar!', mainTitle: 'OMNIX IA', panelTitle: 'Panel', settings: 'Ajustes', back: 'Atrás', languageTitle: 'Idioma', displayTitle: 'Pantalla', colorLabel: 'Elegir Color de Fondo:', promptLabel: 'Prueba a escribir:', codeRequestLabel: 'Tu Solicitud de Código:', textAreaPlaceholder: 'Describe la web, app o componente que quieres que la IA genere...', generateButton: 'Generar Código', generating: 'Generando código... espere.', outputTitle: 'Código Generado:', copyButton: 'Copiar', copiedButton: 'Copiado!', aiInstruction: 'The generated code MUST use Spanish for all visible text and UI elements.'
+            },
+            ru: { 
+                code: 'Russian', verTitle: 'Здравствуйте! Добро пожаловать в OMNIX ИИ Coder.', verPrompt: 'Пожалуйста, введите фразу "omnix", чтобы начать!', verButton: 'Подтвердить', verIncorrect: 'Неверная фраза. Пожалуйста, введите "omnix", чтобы начать!', mainTitle: 'OMNIX ИИ', panelTitle: 'Панель', settings: 'Настройки', back: 'Назад', languageTitle: 'Язык', displayTitle: 'Экран', colorLabel: 'Выбрать цвет фона:', promptLabel: 'Попробуйте ввести:', codeRequestLabel: 'Ваш запрос кода:', textAreaPlaceholder: 'Опишите веб-сайт, приложение или компонент, который вы хотите сгенерировать...', generateButton: 'Сгенерировать код', generating: 'Генерация кода... пожалуйста, подождите.', outputTitle: 'Сгенерированный код:', copyButton: 'Копировать', copiedButton: 'Скопировано!', aiInstruction: 'The generated code MUST use Russian for all visible text and UI elements.'
+            },
+            pl: { 
+                code: 'Polish', verTitle: 'Witaj! Witamy w OMNIX SI Coder.', verPrompt: 'Wpisz frazę "omnix", aby rozpocząć!', verButton: 'Weryfikuj', verIncorrect: 'Nieprawidłowa fraza. Wpisz "omnix", aby rozpocząć!', mainTitle: 'OMNIX SI', panelTitle: 'Panel', settings: 'Ustawienia', back: 'Wstecz', languageTitle: 'Język', displayTitle: 'Wyświetlacz', colorLabel: 'Wybierz kolor tła:', promptLabel: 'Spróbuj wpisać:', codeRequestLabel: 'Twoja prośba o kod:', textAreaPlaceholder: 'Opisz stronę internetową, aplikację lub komponent, który ma wygenerować SI...', generateButton: 'Generuj kod', generating: 'Generowanie kodu... proszę czekać.', outputTitle: 'Wygenerowany kod:', copyButton: 'Kopiuj', copiedButton: 'Skopiowano!', aiInstruction: 'The generated code MUST use Polish for all visible text and UI elements.'
+            },
+            zh: { 
+                code: 'Chinese', verTitle: '您好！欢迎来到 OMNIX AI Coder。', verPrompt: '请输入“omnix”以开始！', verButton: '验证', verIncorrect: '密码错误。请输入“omnix”以开始！', mainTitle: 'OMNIX AI', panelTitle: '面板', settings: '设置', back: '返回', languageTitle: '语言', displayTitle: '屏幕显示', colorLabel: '选择背景颜色:', promptLabel: '尝试输入:', codeRequestLabel: '您的代码请求:', textAreaPlaceholder: '描述您希望 AI 生成的网站、应用或组件...', generateButton: '生成代码', generating: '正在生成代码...请稍候。', outputTitle: '生成的代码:', copyButton: '复制', copiedButton: '已复制!', aiInstruction: 'The generated code MUST use Simplified Chinese for all visible text and UI elements.'
+            }
+        };
+
+
+        // --- Initialization and Language Management ---
+
+        function getLanguage() {
+            // Retrieve language from localStorage or default to 'en'
+            return localStorage.getItem('appLanguage') || 'en';
+        }
+
+        function setLanguage(langCode) {
+            // 1. Update global state and localStorage
+            localStorage.setItem('appLanguage', langCode);
+            languageSelect.value = langCode;
+
+            // 2. Get current translations
+            const lang = languageData[langCode];
+
+            // 3. Update Verification UI
+            document.getElementById('ver-title').textContent = lang.verTitle;
+            document.getElementById('verification-message').textContent = lang.verPrompt;
+            document.getElementById('ver-button').textContent = lang.verButton;
+
+            // 4. Update Main App UI
+            document.getElementById('main-title').textContent = lang.mainTitle;
+            document.getElementById('prompt-label').textContent = lang.promptLabel;
+            document.getElementById('code-request-label').textContent = lang.codeRequestLabel;
+            document.getElementById('prompt-input').placeholder = lang.textAreaPlaceholder;
+            document.getElementById('generate-button').textContent = lang.generateButton;
+            document.getElementById('loading-text').textContent = lang.generating;
+            document.getElementById('output-title').textContent = lang.outputTitle;
+            document.querySelector('#copy-button span').textContent = lang.copyButton;
+
+            // 5. Update Sidebar UI
+            document.getElementById('panel-title').textContent = lang.panelTitle;
+            document.getElementById('settings-button').querySelector('span').textContent = lang.settings;
+            document.getElementById('back-button').querySelector('span').textContent = lang.back;
+            document.getElementById('language-title').textContent = lang.languageTitle;
+            document.getElementById('display-title').textContent = lang.displayTitle;
+            document.getElementById('color-label').textContent = lang.colorLabel;
+        }
+
+        // Event listener for language selector
+        languageSelect.addEventListener('change', (event) => {
+            setLanguage(event.target.value);
+        });
+
+        // Initialize language and color on load
+        window.onload = function() {
+            setLanguage(getLanguage());
+            updateBackgroundColor(); // Load color preference
+        }
+
+
+        // --- Dynamic Prompt Logic ---
+
+        function cyclePrompts() {
+            // Step 1: Fade out
+            promptDisplay.style.opacity = 0;
+
+            // Wait for the fade out transition (700ms from CSS)
+            setTimeout(() => {
+                // Step 2: Update the text
+                promptDisplay.textContent = examplePrompts[currentPromptIndex];
+                
+                // Step 3: Increment index for the next cycle
+                currentPromptIndex = (currentPromptIndex + 1) % examplePrompts.length;
+
+                // Step 4: Fade in
+                promptDisplay.style.opacity = 1;
+            }, 700);
+        }
+
+
+        // --- Verification Logic ---
+        function checkVerification() {
+            const currentLang = getLanguage();
+            const lang = languageData[currentLang];
+
+            const messageElement = document.getElementById('verification-message');
+            if (verificationInput.value.toLowerCase() === 'omnix') {
+                verificationModal.classList.add('hidden');
+                mainAppContainer.classList.remove('hidden');
+                body.style.minHeight = '100vh';
+                
+                // Start the prompt cycling after successful verification
+                promptDisplay.textContent = examplePrompts[0]; // Set initial prompt
+                currentPromptIndex = 1;
+                promptIntervalId = setInterval(cyclePrompts, 4000); // Cycle every 4 seconds
+                
+            } else {
+                messageElement.textContent = lang.verIncorrect;
+                messageElement.classList.add('text-red-400');
+                verificationInput.value = '';
+                verificationInput.focus();
+            }
+        }
+
+        // --- Sidebar Logic ---
+        function toggleSidebar() {
+            const isHidden = sidePanel.classList.contains('translate-x-full');
+            
+            if (isHidden) {
+                // Show the sidebar
+                sidePanel.classList.remove('translate-x-full');
+                sidePanel.classList.add('translate-x-0');
+                overlay.classList.remove('hidden');
+            } else {
+                // Hide the sidebar
+                sidePanel.classList.remove('translate-x-0');
+                sidePanel.classList.add('translate-x-full');
+                overlay.classList.add('hidden');
+                // Always reset to main menu when closing
+                showMainMenu();
+            }
+        }
+        
+        function showSettings() {
+            mainMenu.classList.add('hidden');
+            settingsPanel.classList.remove('hidden');
+        }
+
+        function showMainMenu() {
+            settingsPanel.classList.add('hidden');
+            mainMenu.classList.remove('hidden');
+        }
+
+        // --- Color Changing Logic ---
+        function updateBackgroundColor() {
+            const newColor = colorPicker.value;
+            body.style.setProperty('--app-bg-color', newColor);
+            colorHexDisplay.textContent = newColor.toUpperCase();
+            localStorage.setItem('appColor', newColor); // Save color preference
+        }
+
+        // Load saved color on script run
+        const savedColor = localStorage.getItem('appColor');
+        if (savedColor) {
+            colorPicker.value = savedColor;
+            body.style.setProperty('--app-bg-color', savedColor);
+        }
+        colorPicker.addEventListener('input', updateBackgroundColor);
+
+
+        // --- Core Generator and Utility Functions ---
+
+        function cleanCode(text) {
+            // Regex to aggressively strip markdown code fences, comments, and filler text
+            const codeFenceRegex = /```(html|javascript|json|css)?\n?([\s\S]*?)\n?```/i;
+            const match = text.match(codeFenceRegex);
+            
+            if (match && match[2]) {
+                return match[2].trim();
+            }
+            
+            return text.trim();
+        }
+
+        async function generateCode() {
+            const userPrompt = promptInput.value.trim();
+            if (!userPrompt) {
+                statusMessage.textContent = languageData[getLanguage()].codeRequestLabel; 
+                statusMessage.classList.remove('hidden');
+                return;
+            }
+
+            // --- Key Check ---
+            if (!apiKey) {
+                statusMessage.textContent = "Error: Please paste your Gemini API key into the 'apiKey' variable in the script!";
+                statusMessage.classList.remove('hidden');
+                return;
+            }
+
+            // Reset UI state
+            outputArea.textContent = '';
+            statusMessage.classList.add('hidden');
+            copyButton.disabled = true;
+            generateButton.disabled = true;
+            loadingIndicator.classList.remove('hidden');
+
+            const currentLangCode = getLanguage();
+            const langInstruction = languageData[currentLangCode].aiInstruction;
+
+            // --- LLM System Instruction & Payload Setup (GEMINI FORMAT) ---
+            const systemPrompt = `You are an expert AI software engineer named OMNIX AI. Your task is to generate a complete, standalone HTML file (including all necessary CSS and JavaScript within <style> and <script> tags) that fulfills the user's request. ${langInstruction} The output MUST contain ONLY the code, ready to be saved as an index.html file. DO NOT include any explanatory text, markdown formatting (like \`\`\`html) or notes outside the file content itself.`;
+
+            const headers = {
+                'Content-Type': 'application/json',
+            };
+
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+
+            const maxRetries = 5;
+            let response = null;
+
+            for (let attempt = 0; attempt < maxRetries; attempt++) {
+                try {
+                    const fetchResponse = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: headers,
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!fetchResponse.ok) {
+                         // Check for rate limiting (429) and apply exponential backoff
+                         if (fetchResponse.status === 429 && attempt < maxRetries - 1) {
+                            const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000;
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            continue;
+                        }
+                        throw new Error(`API call failed with status: ${fetchResponse.status} - ${fetchResponse.statusText}`);
+                    }
+
+                    response = await fetchResponse.json();
+                    break; 
+                } catch (error) {
+                    console.error("Fetch error during generation:", error);
+                    statusMessage.textContent = `An API or network error occurred: Failed to fetch. Please ensure your key is valid and has credit.`;
+                    statusMessage.classList.remove('hidden');
+                    if (attempt === maxRetries - 1) break;
+                }
+            }
+
+            loadingIndicator.classList.add('hidden');
+            generateButton.disabled = false;
+            
+            // --- Process Gemini Response ---
+            if (response && response.candidates && response.candidates.length > 0) {
+                const rawText = response.candidates[0].content?.parts[0]?.text;
+
+                if (rawText) {
+                    const cleanedCode = cleanCode(rawText);
+                    outputArea.textContent = cleanedCode;
+                    copyButton.disabled = false;
+                } else {
+                    statusMessage.textContent = languageData[currentLangCode].mainTitle + " did not return any code. Please try a more detailed prompt.";
+                    statusMessage.classList.remove('hidden');
+                }
+            } else if (!statusMessage.classList.contains('hidden')) {
+                 // Error already logged/displayed
+            } else {
+                statusMessage.textContent = "Failed to receive a response from the AI. Check console for details.";
+                statusMessage.classList.remove('hidden');
+            }
+        }
+
+        function copyToClipboard() {
+            const currentLang = getLanguage();
+            const lang = languageData[currentLang];
+
+            try {
+                const codeToCopy = outputArea.textContent;
+                const tempTextArea = document.createElement("textarea");
+                tempTextArea.value = codeToCopy;
+                tempTextArea.style.position = "fixed";
+                tempTextArea.style.left = "-9999px";
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempTextArea);
+
+                copyButton.innerHTML = `<i class="fas fa-check mr-1"></i> ${lang.copiedButton}`;
+                setTimeout(() => {
+                    copyButton.innerHTML = `<i class="fas fa-copy mr-1"></i> ${lang.copyButton}`;
+                }, 2000);
+
+            } catch (err) {
+                console.error('Failed to copy text: ', err);
+                statusMessage.textContent = "Failed to copy code. Please copy manually.";
+                statusMessage.classList.remove('hidden');
+            }
+        }
+
+    </script>
+</body>
+</html>
